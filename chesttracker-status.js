@@ -62,11 +62,12 @@
 		if (data.state === 'stopped' || data.state === 'no contact') return { tone: 'off', text: line('Chest tracker offline', last), title: title + '\nThe PC is not running it right now.' };
 		if (clan.lastOk === false) return { tone: 'wait', text: line('Chest tracker', last ? last + ' (not finished)' : 'last run not finished', next), title: title };
 		// sleeping: between runs; running: busy with another clan (this one isn't in this run)
-		return { tone: 'ok', text: line(data.state === 'sleeping' ? 'Chest tracker sleeping' : 'Chest tracker', last, next),
+		return { tone: data.state === 'sleeping' ? 'sleep' : 'ok', text: line(data.state === 'sleeping' ? 'Chest tracker sleeping' : 'Chest tracker', last, next),
 			title: title + (data.state === 'running' ? '\nNow busy with another clan.' : data.state === 'sleeping' ? '\nSleeping until the next run.' : '') };
 	}
 
-	var COLORS = { live: '#4caf50', ok: '#66bb6a', wait: '#ffb300', off: '#9e9e9e' };
+	// green: counting now / a run going on; yellow: sleeping between runs; amber: paused or not finished; grey: off
+	var COLORS = { live: '#4caf50', ok: '#66bb6a', sleep: '#fdd835', wait: '#ffb300', off: '#9e9e9e' };
 	function render() {
 		if (!data || !data.clans || !data.clans.length) { if (box) box.style.display = 'none'; return; }
 		if (!box) {
