@@ -205,3 +205,17 @@ window.GAS_WEB_APP_URL = window.CLOUDFLARE_WORKER_URL;
 	if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add);
 	else add();
 })();
+
+// Chest tracker status (chesttracker-status.js, 2026-12): bottom-left on every page, when the
+// chesttracker PC last counted this clan's chests and when it runs next (or that it runs now).
+// The clan is found by this site's Worker (above); "names" are the clan's names in the PC's
+// orchestrator.json, only used until the PC reports which database each clan uploads to.
+// { off: true } hides it.
+window.CHESTTRACKER_STATUS = { names: ["cCc Legends"] };
+(function loadChestTrackerStatus() {
+	if (window.CHESTTRACKER_STATUS && window.CHESTTRACKER_STATUS.off) return;
+	var s = document.createElement('script');
+	s.src = 'chesttracker-status.js';
+	s.defer = true;
+	(document.head || document.documentElement).appendChild(s);
+})();
