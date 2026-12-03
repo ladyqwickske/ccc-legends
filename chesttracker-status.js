@@ -46,9 +46,16 @@
 	// What to show: { tone: live | ok | wait | off, text, title }
 	function view() {
 		var clan = data.clans[0];
+		// lastRun: when this clan's chests were last counted (not when a cycle started)
 		var last = clan.lastRun ? 'last run ' + ago(clan.lastRun) : 'not run yet';
-		var title = 'Chest tracker — the PC that counts the clan chests.\nLast run: ' + exact(clan.lastRun);
+		var title = 'Chest tracker — the PC that counts the clan chests.\nLast run: ' + exact(clan.lastRun) +
+			(clan.lastOk === false ? ' (it did not finish: its chests may come with the next run)' : '');
 		if (clan.running) return { tone: 'live', text: 'Chest tracker is counting chests now', title: title + '\nRunning now.' };
+		if (clan.queued) return { tone: 'ok', text: 'Chest tracker · counting soon (busy with another clan) · ' + last, title: title + '\nThis run started: this clan is next in line.' };
+		if (clan.lastOk === false && clan.enabled && data.state !== 'stopped' && data.state !== 'no contact') {
+			return { tone: 'wait', text: 'Chest tracker · ' + last + ' (not finished)' + (clan.nextRun ? ' · next ' + inTime(clan.nextRun) : ''),
+				title: title + (clan.nextRun ? '\nNext run: ' + exact(clan.nextRun) : '') };
+		}
 		if (!clan.enabled) return { tone: 'off', text: 'Chest tracker off for this clan · ' + last, title: title + '\nSwitched off for this clan for now.' };
 		if (data.state === 'paused') return { tone: 'wait', text: 'Chest tracker paused · ' + last, title: title + '\nPaused: no new runs until it is resumed.' };
 		if (data.state === 'stopped' || data.state === 'no contact') return { tone: 'off', text: 'Chest tracker offline · ' + last, title: title + '\nThe PC is not running it right now.' };
