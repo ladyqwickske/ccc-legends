@@ -324,7 +324,7 @@
 
     <div id="ocrTab" class="tab-panel">
       <h3 style="margin:0 0 10px;color:var(--primary)">OCR Corrections</h3>
-      <p style="font-size:0.82em;color:var(--text-muted);margin-bottom:12px;">The chesttracker's list of words it reads wrong (player and chest names) and what they should be. Changes here reach the chesttracker at its next run; words it learns show up here after that run. Chests already saved under a wrong name don't change: move those with 🔀 Move Chests. Words with a misreading in the last 30 days come first (newest first); the others are folded away under Settled. Click a word to edit it; the search looks through everything.</p>
+      <p style="font-size:0.82em;color:var(--text-muted);margin-bottom:12px;">The chesttracker's list of words it reads wrong (player and chest names) and what they should be. Changes here reach the chesttracker at its next run; words it learns show up here after that run. Chests already saved under a wrong name don't change: move those with 🔀 Move Chests. Words with a misreading in the last 30 days come first (A–Z, or newest first with Sort); the others are folded away under Settled. Click a word to edit it; the search looks through everything.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
         <input type="text" id="ocrSearch" placeholder="🔍 Search words or misreadings…" style="flex:1;min-width:200px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;" oninput="OcrCorrections.render()">
         <input type="text" id="ocrNewWord" placeholder="New correct word" style="width:200px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;" onkeydown="if(event.key==='Enter')OcrCorrections.addWord()">
@@ -1362,7 +1362,8 @@
       const SETTLED_DAYS = 30;
       const DAY = 86400000;
       let list = [], dated = false;
-      const ui = { kind: 'all', open: new Set(), groups: { recent: true, settled: false, empty: false } };
+      const SORT_KEY = 'ocrSort';   // 'az' (default) or 'new': the order of the recent words, kept in this browser
+      const ui = { kind: 'all', sort: (function () { try { return localStorage.getItem(SORT_KEY) === 'new' ? 'new' : 'az'; } catch (e) { return 'az'; } })(), open: new Set(), groups: { recent: true, settled: false, empty: false } };
       const esc = (t) => { const d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; };
       const attr = (t) => esc(t).replace(/"/g, '&quot;');
       const post = async (body) => {
@@ -1397,6 +1398,7 @@
           '#ocrList .ocr-f{background:none;border:1px solid var(--border,#444);color:inherit;border-radius:14px;padding:3px 11px;font-size:12px;cursor:pointer}' +
           '#ocrList .ocr-f[aria-pressed="true"]{border-color:var(--primary,#ffb300);color:var(--primary,#ffb300);font-weight:600}' +
           '#ocrList .ocr-f .n{opacity:.65;margin-left:4px;font-weight:normal}' +
+          '#ocrList .ocr-sort{margin-left:auto;display:flex;gap:6px;align-items:center;font-size:12px;color:var(--text-muted,#aaa)}' +
           '#ocrList details.ocr-g{margin:0 0 8px}' +
           '#ocrList summary.ocr-gh{cursor:pointer;padding:6px 4px;font-weight:600;font-size:13px;color:var(--primary,#ffb300);list-style-position:inside}' +
           '#ocrList summary.ocr-gh .n{font-weight:normal;color:var(--text-muted,#aaa);margin-left:6px;font-size:12px}' +
@@ -1477,11 +1479,13 @@
         const match = (c) => !q || c.word.toLowerCase().includes(q) || c.variants.some(v => v.toLowerCase().includes(q));
         const count = (k) => list.filter(c => match(c) && (k === 'all' || (k === 'names' ? c.kind === 'former' || c.kind === 'other' : c.kind === k))).length;
         const filters = list.some(c => c.kind) ? '<div class="ocr-filters">' + FILTERS.map(([k, label]) =>
-          '<button type="button" class="ocr-f" data-ocr-kind="' + k + '" aria-pressed="' + (ui.kind === k) + '">' + label + '<span class="n">' + count(k) + '</span></button>').join('') + '</div>' : '';
+          '<button type="button" class="ocr-f" data-ocr-kind="' + k + '" aria-pressed="' + (ui.kind === k) + '">' + label + '<span class="n">' + count(k) + '</span></button>').join('') +
+          (dated ? '<span class="ocr-sort">Sort' + [['az', 'A–Z'], ['new', 'Newest first']].map(([k, label]) =>
+            '<button type="button" class="ocr-f" data-ocr-sort="' + k + '" aria-pressed="' + (ui.sort === k) + '">' + label + '</button>').join('') + '</span>' : '') + '</div>' : '';
         const rows = list.filter(c => match(c) && inFilter(c));
         const byName = (a, b) => a.word.toLowerCase().localeCompare(b.word.toLowerCase());
         const groups = [
-          ['recent', dated ? 'Recent misreadings (last ' + SETTLED_DAYS + ' days)' : 'Words with misreadings', (a, b) => (b.lastAt || '').localeCompare(a.lastAt || '') || byName(a, b)],
+          ['recent', dated ? 'Recent misreadings (last ' + SETTLED_DAYS + ' days)' : 'Words with misreadings', ui.sort === 'new' ? (a, b) => (b.lastAt || '').localeCompare(a.lastAt || '') || byName(a, b) : byName],
           ['settled', 'Settled (no new misreading in ' + SETTLED_DAYS + ' days)', byName],
           ['empty', 'No misreadings (correct spellings only)', byName],
         ];
@@ -1503,6 +1507,8 @@
         box.addEventListener('click', (ev) => {
           const f = ev.target.closest('[data-ocr-kind]');
           if (f) { ui.kind = f.getAttribute('data-ocr-kind'); render(); return; }
+          const so = ev.target.closest('[data-ocr-sort]');
+          if (so) { ui.sort = so.getAttribute('data-ocr-sort'); try { localStorage.setItem(SORT_KEY, ui.sort); } catch (e) {} render(); return; }
           const row = ev.target.closest('.ocr-row');
           if (!row) return;
           const word = row.getAttribute('data-word');
