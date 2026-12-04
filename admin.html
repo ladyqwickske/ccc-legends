@@ -324,7 +324,7 @@
 
     <div id="ocrTab" class="tab-panel">
       <h3 style="margin:0 0 10px;color:var(--primary)">OCR Corrections</h3>
-      <p style="font-size:0.82em;color:var(--text-muted);margin-bottom:12px;">The chesttracker's list of words it reads wrong (player and chest names) and what they should be. Changes here reach the chesttracker at its next run; words it learns show up here after that run. Chests already saved under a wrong name don't change: move those with 🔀 Move Chests.</p>
+      <p style="font-size:0.82em;color:var(--text-muted);margin-bottom:12px;">The chesttracker's list of words it reads wrong (player and chest names) and what they should be. Changes here reach the chesttracker at its next run; words it learns show up here after that run. Chests already saved under a wrong name don't change: move those with 🔀 Move Chests. Words with a misreading in the last 30 days come first (newest first); the others are folded away under Settled. Click a word to edit it; the search looks through everything.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
         <input type="text" id="ocrSearch" placeholder="🔍 Search words or misreadings…" style="flex:1;min-width:200px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;" oninput="OcrCorrections.render()">
         <input type="text" id="ocrNewWord" placeholder="New correct word" style="width:200px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;" onkeydown="if(event.key==='Enter')OcrCorrections.addWord()">
@@ -1354,9 +1354,15 @@
     })();
 
     // 🔤 OCR Corrections: the chesttracker's OcrCorrectionList, shared through the database
-    // (getOcrCorrections / updateOcrCorrections).
+    // (getOcrCorrections / updateOcrCorrections). 2026-12: sorted for finding words fast —
+    // words with a misreading in the last SETTLED_DAYS days first (newest first), the others
+    // folded away under "Settled" and "No misreadings"; filters for players and chest / event
+    // names; one line per word, opened to edit. The search looks through everything.
     window.OcrCorrections = (function () {
-      let list = [];
+      const SETTLED_DAYS = 30;
+      const DAY = 86400000;
+      let list = [], dated = false;
+      const ui = { kind: 'all', open: new Set(), groups: { recent: true, settled: false, empty: false } };
       const esc = (t) => { const d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; };
       const attr = (t) => esc(t).replace(/"/g, '&quot;');
       const post = async (body) => {
@@ -1369,11 +1375,53 @@
         el.className = 'status ' + (ok ? 'ok' : 'err');
         el.textContent = msg || '';
       };
+      const ago = (iso) => {
+        if (!iso) return '';
+        const d = Math.floor((Date.now() - Date.parse(iso)) / DAY);
+        return d <= 0 ? 'today' : d === 1 ? 'yesterday' : d < 60 ? d + ' days ago' : Math.round(d / 30) + ' months ago';
+      };
+      const dateText = (iso) => iso ? (window.cccDateTime ? cccDateTime(iso) : new Date(iso).toLocaleString()) : '';
+      const KINDS = { member: 'Player', former: 'Former member', other: 'Other name', chest: 'Chest / event' };
+      // the filters: players (members), other names (former members and names not known here), chests & events
+      const FILTERS = [['all', 'All'], ['member', 'Players'], ['names', 'Other names'], ['chest', 'Chests & events']];
+      const inFilter = (c) => ui.kind === 'all' || (ui.kind === 'names' ? c.kind === 'former' || c.kind === 'other' : c.kind === ui.kind);
+      const groupOf = (c) => !c.variants.length ? 'empty' : (!dated || (c.lastAt && Date.now() - Date.parse(c.lastAt) < SETTLED_DAYS * DAY)) ? 'recent' : 'settled';
+
+      function style() {
+        if (document.getElementById('ocrStyle')) return;
+        const st = document.createElement('style');
+        st.id = 'ocrStyle';
+        st.textContent =
+          '#ocrList{text-align:left}' +
+          '#ocrList .ocr-filters{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}' +
+          '#ocrList .ocr-f{background:none;border:1px solid var(--border,#444);color:inherit;border-radius:14px;padding:3px 11px;font-size:12px;cursor:pointer}' +
+          '#ocrList .ocr-f[aria-pressed="true"]{border-color:var(--primary,#ffb300);color:var(--primary,#ffb300);font-weight:600}' +
+          '#ocrList .ocr-f .n{opacity:.65;margin-left:4px;font-weight:normal}' +
+          '#ocrList details.ocr-g{margin:0 0 8px}' +
+          '#ocrList summary.ocr-gh{cursor:pointer;padding:6px 4px;font-weight:600;font-size:13px;color:var(--primary,#ffb300);list-style-position:inside}' +
+          '#ocrList summary.ocr-gh .n{font-weight:normal;color:var(--text-muted,#aaa);margin-left:6px;font-size:12px}' +
+          '#ocrList .ocr-row{border-top:1px solid var(--border,#444)}' +
+          '#ocrList .ocr-line{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:inherit;text-align:left;padding:6px 4px;cursor:pointer;font:inherit}' +
+          '#ocrList .ocr-line:hover{background:rgba(127,127,127,.08)}' +
+          '#ocrList .ocr-w{font-weight:600;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+          '#ocrList .ocr-k{font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted,#aaa);border:1px solid var(--border,#444);border-radius:3px;padding:0 4px;white-space:nowrap}' +
+          '#ocrList .ocr-m{margin-left:auto;font-size:12px;color:var(--text-muted,#aaa);white-space:nowrap}' +
+          '#ocrList .ocr-chev{font-size:11px;color:var(--text-muted,#aaa);width:10px}' +
+          '#ocrList .ocr-edit{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:2px 4px 10px 24px}' +
+          '#ocrList .ocr-v{background:var(--bg-card-soft,#33343a);border:1px solid var(--border,#444);border-radius:12px;padding:2px 4px 2px 10px;font-size:12px}' +
+          '#ocrList .ocr-v.new{border-color:var(--primary,#ffb300)}' +
+          '#ocrList .ocr-v button{background:none;border:none;color:var(--danger,#ef5350);cursor:pointer;font-size:13px}' +
+          '#ocrList .ocr-empty{padding:8px;font-size:.85em;color:var(--text-muted,#aaa)}' +
+          '@media (max-width:600px){#ocrList .ocr-k{display:none}#ocrList .ocr-edit{padding-left:4px}}';
+        document.head.appendChild(st);
+      }
+
       const show = (r) => {
         list = r.corrections || [];
+        dated = list.some(c => c.lastAt !== undefined);   // an older Worker sends no dates
         const n = list.reduce((s, c) => s + c.variants.length, 0);
         document.getElementById('ocrInfo').textContent = list.length + ' words, ' + n + ' misreadings' +
-          (r.lastChange ? ' · last change ' + (window.cccDateTime ? cccDateTime(r.lastChange.at) : r.lastChange.at) + ' by ' + (r.lastChange.by || '?') : '');
+          (r.lastChange ? ' · last change ' + dateText(r.lastChange.at) + ' by ' + (r.lastChange.by || '?') : '');
         render();
       };
       async function load() {
@@ -1395,45 +1443,107 @@
           status(okMsg || r.message, true);
         } catch (e) { status(e.message, false); }
       }
-      function render() {
-        const q = (document.getElementById('ocrSearch').value || '').toLowerCase().trim();
-        const rows = list.filter(c => !q || c.word.toLowerCase().includes(q) || c.variants.some(v => v.toLowerCase().includes(q)));
-        const box = document.getElementById('ocrList');
-        if (!rows.length) { box.innerHTML = '<div style="padding:8px;font-size:0.85em;color:var(--text-muted);">' + (list.length ? 'Nothing matches.' : 'The list is empty until the chesttracker has synced it once.') + '</div>'; return; }
-        box.innerHTML = rows.map(c =>
-          '<div class="ocr-word" data-word="' + attr(c.word) + '" style="border-top:1px solid var(--border);padding:8px 4px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;">' +
-            '<strong style="color:var(--primary-hover);min-width:160px;">' + esc(c.word) + '</strong>' +
-            c.variants.map(v => '<span style="background:var(--bg-card-soft);border:1px solid var(--border);border-radius:12px;padding:2px 4px 2px 10px;font-size:12px;">' + esc(v) +
-              ' <button title="Remove this misreading" data-ocr-rmv="' + attr(v) + '" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:0.85em;">×</button></span>').join('') +
+
+      function rowHtml(c, q) {
+        const open = ui.open.has(c.word) || (q && c.variants.some(v => v.toLowerCase().includes(q)));
+        const at = c.variantAt || {};
+        // newest misreading first (by date when the Worker sends them)
+        const vs = c.variants.slice().sort((a, b) => (at[b] || '').localeCompare(at[a] || '') || a.localeCompare(b));
+        const recent = (v) => at[v] && Date.now() - Date.parse(at[v]) < SETTLED_DAYS * DAY;
+        const meta = !c.variants.length ? 'no misreadings' :
+          c.variants.length + (c.variants.length === 1 ? ' misreading' : ' misreadings') + (c.lastAt ? ' · last ' + ago(c.lastAt) : '');
+        return '<div class="ocr-row" data-word="' + attr(c.word) + '">' +
+          '<button type="button" class="ocr-line" data-ocr-toggle aria-expanded="' + !!open + '"' + (c.lastAt ? ' title="Last misreading added ' + attr(dateText(c.lastAt)) + '"' : '') + '>' +
+            '<span class="ocr-chev">' + (open ? '▾' : '▸') + '</span>' +
+            '<span class="ocr-w">' + esc(c.word) + '</span>' + (c.kind ? '<span class="ocr-k">' + esc(KINDS[c.kind] || c.kind) + '</span>' : '') +
+            '<span class="ocr-m">' + meta + '</span>' +
+          '</button>' +
+          (open ? '<div class="ocr-edit">' +
+            vs.map(v => '<span class="ocr-v' + (recent(v) ? ' new' : '') + '"' + (at[v] ? ' title="Added ' + attr(dateText(at[v])) + '"' : '') + '>' + esc(v) +
+              ' <button title="Remove this misreading" data-ocr-rmv="' + attr(v) + '">×</button></span>').join('') +
             '<input type="text" placeholder="+ misreading" data-ocr-add style="width:140px;padding:4px 8px;font-size:12px;">' +
             '<span style="margin-left:auto;display:flex;gap:4px;">' +
-              '<button class="btn secondary" data-ocr-rename style="margin:0;padding:4px 8px;font-size:12px;" title="Change the correct word">✏️</button>' +
-              '<button class="btn secondary" data-ocr-del style="margin:0;padding:4px 8px;font-size:12px;" title="Remove the word and its misreadings">🗑</button></span>' +
-          '</div>').join('');
-        box.querySelectorAll('.ocr-word').forEach(row => {
+              '<button class="btn secondary btn-secondary" data-ocr-rename style="margin:0;padding:4px 8px;font-size:12px;" title="Change the correct word">✏️</button>' +
+              '<button class="btn secondary btn-secondary" data-ocr-del style="margin:0;padding:4px 8px;font-size:12px;" title="Remove the word and its misreadings">🗑</button></span>' +
+          '</div>' : '') +
+        '</div>';
+      }
+
+      function render() {
+        style();
+        const q = (document.getElementById('ocrSearch').value || '').toLowerCase().trim();
+        const box = document.getElementById('ocrList');
+        if (!list.length) { box.innerHTML = '<div class="ocr-empty">The list is empty until the chesttracker has synced it once.</div>'; return; }
+        const match = (c) => !q || c.word.toLowerCase().includes(q) || c.variants.some(v => v.toLowerCase().includes(q));
+        const count = (k) => list.filter(c => match(c) && (k === 'all' || (k === 'names' ? c.kind === 'former' || c.kind === 'other' : c.kind === k))).length;
+        const filters = list.some(c => c.kind) ? '<div class="ocr-filters">' + FILTERS.map(([k, label]) =>
+          '<button type="button" class="ocr-f" data-ocr-kind="' + k + '" aria-pressed="' + (ui.kind === k) + '">' + label + '<span class="n">' + count(k) + '</span></button>').join('') + '</div>' : '';
+        const rows = list.filter(c => match(c) && inFilter(c));
+        const byName = (a, b) => a.word.toLowerCase().localeCompare(b.word.toLowerCase());
+        const groups = [
+          ['recent', dated ? 'Recent misreadings (last ' + SETTLED_DAYS + ' days)' : 'Words with misreadings', (a, b) => (b.lastAt || '').localeCompare(a.lastAt || '') || byName(a, b)],
+          ['settled', 'Settled (no new misreading in ' + SETTLED_DAYS + ' days)', byName],
+          ['empty', 'No misreadings (correct spellings only)', byName],
+        ];
+        const html = groups.map(([g, title, sort]) => {
+          const in_ = rows.filter(c => groupOf(c) === g).sort(sort);
+          if (!in_.length) return '';
+          const open = q ? true : ui.groups[g];
+          return '<details class="ocr-g" data-ocr-group="' + g + '"' + (open ? ' open' : '') + '><summary class="ocr-gh">' + title + '<span class="n">' + in_.length + '</span></summary>' +
+            in_.map(c => rowHtml(c, q)).join('') + '</details>';
+        }).join('');
+        box.innerHTML = filters + (html || '<div class="ocr-empty">Nothing matches.</div>');
+      }
+
+      // one listener for the whole list (it is drawn again after every change)
+      function wire() {
+        const box = document.getElementById('ocrList');
+        if (!box || box.dataset.ocrWired) return;
+        box.dataset.ocrWired = '1';
+        box.addEventListener('click', (ev) => {
+          const f = ev.target.closest('[data-ocr-kind]');
+          if (f) { ui.kind = f.getAttribute('data-ocr-kind'); render(); return; }
+          const row = ev.target.closest('.ocr-row');
+          if (!row) return;
           const word = row.getAttribute('data-word');
-          row.querySelectorAll('[data-ocr-rmv]').forEach(b => b.addEventListener('click', () =>
-            change([{ op: 'removeVariant', word: word, incorrect: b.getAttribute('data-ocr-rmv') }], '"' + b.getAttribute('data-ocr-rmv') + '" removed.')));
-          const input = row.querySelector('[data-ocr-add]');
-          input.addEventListener('keydown', (ev) => {
-            if (ev.key !== 'Enter' || !input.value.trim()) return;
-            change([{ op: 'addVariant', word: word, incorrect: input.value.trim() }], '"' + input.value.trim() + '" now reads as "' + word + '".');
-          });
-          row.querySelector('[data-ocr-rename]').addEventListener('click', () => {
+          if (ev.target.closest('[data-ocr-toggle]')) {
+            if (ui.open.has(word)) ui.open.delete(word); else ui.open.add(word);
+            render();
+            if (ui.open.has(word)) { const i = box.querySelector('.ocr-row[data-word="' + CSS.escape(word) + '"] [data-ocr-add]'); if (i) i.focus(); }
+            return;
+          }
+          const rm = ev.target.closest('[data-ocr-rmv]');
+          if (rm) { change([{ op: 'removeVariant', word: word, incorrect: rm.getAttribute('data-ocr-rmv') }], '"' + rm.getAttribute('data-ocr-rmv') + '" removed.'); return; }
+          if (ev.target.closest('[data-ocr-rename]')) {
             const nw = prompt('Correct word "' + word + '" becomes:', word);
-            if (nw && nw.trim() && nw.trim() !== word) change([{ op: 'renameWord', word: word, newWord: nw.trim() }], '"' + word + '" is now "' + nw.trim() + '".');
-          });
-          row.querySelector('[data-ocr-del]').addEventListener('click', () => {
+            if (nw && nw.trim() && nw.trim() !== word) { ui.open.delete(word); ui.open.add(nw.trim()); change([{ op: 'renameWord', word: word, newWord: nw.trim() }], '"' + word + '" is now "' + nw.trim() + '".'); }
+            return;
+          }
+          if (ev.target.closest('[data-ocr-del]')) {
             if (confirm('Remove "' + word + '" and its ' + (list.find(c => c.word === word) || { variants: [] }).variants.length + ' misreading(s)?'))
               change([{ op: 'removeWord', word: word }], '"' + word + '" removed.');
-          });
+          }
         });
+        box.addEventListener('keydown', (ev) => {
+          const input = ev.target.closest('[data-ocr-add]');
+          if (!input || ev.key !== 'Enter' || !input.value.trim()) return;
+          const word = input.closest('.ocr-row').getAttribute('data-word');
+          change([{ op: 'addVariant', word: word, incorrect: input.value.trim() }], '"' + input.value.trim() + '" now reads as "' + word + '".');
+        });
+        // remember which groups are open (not while searching: then they all open)
+        box.addEventListener('toggle', (ev) => {
+          const d = ev.target.closest && ev.target.closest('[data-ocr-group]');
+          if (d && !(document.getElementById('ocrSearch').value || '').trim()) ui.groups[d.getAttribute('data-ocr-group')] = d.open;
+        }, true);
       }
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire); else wire();
+
       function addWord() {
         const el = document.getElementById('ocrNewWord');
         const w = (el.value || '').trim();
         if (!w) return;
         el.value = '';
+        ui.open.add(w);
         change([{ op: 'addWord', word: w }], '"' + w + '" added. Add its misreadings on its line.');
       }
       // 👥 Add all members: every current member's name as a correct word, once (new members and
