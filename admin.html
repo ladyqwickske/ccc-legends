@@ -324,7 +324,7 @@
 
     <div id="ocrTab" class="tab-panel">
       <h3 style="margin:0 0 10px;color:var(--primary)">OCR Corrections</h3>
-      <p style="font-size:0.82em;color:var(--text-muted);margin-bottom:12px;">The chesttracker's list of words it reads wrong (player and chest names) and what they should be. Changes here reach the chesttracker at its next run; words it learns show up here after that run. Chests already saved under a wrong name don't change: move those with 🔀 Move Chests. Words with a misreading in the last 30 days come first (A–Z, or newest first with Sort); the others are folded away under Settled. Click a word to edit it; the search looks through everything.</p>
+      <p style="font-size:0.82em;color:var(--text-muted);margin-bottom:12px;">The chesttracker's list of words it reads wrong (player and chest names) and what they should be. Changes here reach the chesttracker at its next run; words it learns show up here after that run. Chests already saved under a wrong name don't change: move those with 🔀 Move Chests. Members' words with a misreading in the last 30 days come first (A–Z, or newest first with Sort); chests & events, former members & other names and the settled words are folded away below. Click a word to edit it; the search looks through everything.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
         <input type="text" id="ocrSearch" placeholder="🔍 Search words or misreadings…" style="flex:1;min-width:200px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;" oninput="OcrCorrections.render()">
         <input type="text" id="ocrNewWord" placeholder="New correct word" style="width:200px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;" onkeydown="if(event.key==='Enter')OcrCorrections.addWord()">
@@ -1363,7 +1363,7 @@
       const DAY = 86400000;
       let list = [], dated = false;
       const SORT_KEY = 'ocrSort';   // 'az' (default) or 'new': the order of the recent words, kept in this browser
-      const ui = { kind: 'all', sort: (function () { try { return localStorage.getItem(SORT_KEY) === 'new' ? 'new' : 'az'; } catch (e) { return 'az'; } })(), open: new Set(), groups: { recent: true, settled: false, empty: false } };
+      const ui = { kind: 'all', sort: (function () { try { return localStorage.getItem(SORT_KEY) === 'new' ? 'new' : 'az'; } catch (e) { return 'az'; } })(), open: new Set(), groups: { recent: true, settled: false, empty: false, chests: false, names: false } };
       const esc = (t) => { const d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; };
       const attr = (t) => esc(t).replace(/"/g, '&quot;');
       const post = async (body) => {
@@ -1386,7 +1386,14 @@
       // the filters: players (members), other names (former members and names not known here), chests & events
       const FILTERS = [['all', 'All'], ['member', 'Players'], ['names', 'Other names'], ['chest', 'Chests & events']];
       const inFilter = (c) => ui.kind === 'all' || (ui.kind === 'names' ? c.kind === 'former' || c.kind === 'other' : c.kind === ui.kind);
-      const groupOf = (c) => !c.variants.length ? 'empty' : (!dated || (c.lastAt && Date.now() - Date.parse(c.lastAt) < SETTLED_DAYS * DAY)) ? 'recent' : 'settled';
+      // With All: only members' words count as recent; chest / event names and former members and other
+      // names have their own folded groups (a filter shows that kind's recent and settled words).
+      const groupOf = (c) => {
+        if (!c.variants.length) return 'empty';
+        if (ui.kind === 'all' && c.kind === 'chest') return 'chests';
+        if (ui.kind === 'all' && (c.kind === 'former' || c.kind === 'other')) return 'names';
+        return (!dated || (c.lastAt && Date.now() - Date.parse(c.lastAt) < SETTLED_DAYS * DAY)) ? 'recent' : 'settled';
+      };
 
       function style() {
         if (document.getElementById('ocrStyle')) return;
@@ -1484,9 +1491,13 @@
             '<button type="button" class="ocr-f" data-ocr-sort="' + k + '" aria-pressed="' + (ui.sort === k) + '">' + label + '</button>').join('') + '</span>' : '') + '</div>' : '';
         const rows = list.filter(c => match(c) && inFilter(c));
         const byName = (a, b) => a.word.toLowerCase().localeCompare(b.word.toLowerCase());
+        const sorted = ui.sort === 'new' ? (a, b) => (b.lastAt || '').localeCompare(a.lastAt || '') || byName(a, b) : byName;
+        const who = ui.kind === 'all' && list.some(c => c.kind) ? ': members' : '';
         const groups = [
-          ['recent', dated ? 'Recent misreadings (last ' + SETTLED_DAYS + ' days)' : 'Words with misreadings', ui.sort === 'new' ? (a, b) => (b.lastAt || '').localeCompare(a.lastAt || '') || byName(a, b) : byName],
-          ['settled', 'Settled (no new misreading in ' + SETTLED_DAYS + ' days)', byName],
+          ['recent', dated ? 'Recent misreadings' + who + ' (last ' + SETTLED_DAYS + ' days)' : 'Words with misreadings', sorted],
+          ['chests', 'Chests & events', sorted],
+          ['names', 'Former members & other names', sorted],
+          ['settled', 'Settled' + who + ' (no new misreading in ' + SETTLED_DAYS + ' days)', byName],
           ['empty', 'No misreadings (correct spellings only)', byName],
         ];
         const html = groups.map(([g, title, sort]) => {
