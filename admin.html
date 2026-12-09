@@ -2154,7 +2154,7 @@
         status('');
         try {
           const r = await post({ action: 'getTelegramSettings' });
-          if (!r || !r.success) throw new Error((r && (r.message || r.error)) || 'Could not load the Telegram settings');
+          if (!r || !r.success) throw new Error(((r && (r.message || r.error)) || 'No answer') + ' — this clan\'s database Worker probably has not been updated for Telegram yet (deploy it: npx wrangler deploy --env <clan>).');
           $('tgAdmin').value = r.chats.admin.value; note('tgAdminNote', r.chats.admin);
           $('tgClan').value = r.chats.clan.value; note('tgClanNote', r.chats.clan);
           $('tgBotNote').innerHTML = r.botReady ? '' : '<span style="color:#c62828">⚠ No bot token on the Worker yet (secret TELEGRAM_BOT_TOKEN): nothing goes to Telegram.</span>';
@@ -2180,7 +2180,10 @@
       function checkAccess() {
         const btn = $('telegramSettingsTabBtn');
         if (!btn) return;
-        post({ action: 'getTelegramSettings' }).then(r => { if (r && r.success) btn.style.display = ''; }).catch(() => {});
+        // An owner sees the tab even while this clan's Worker has not been updated yet (load() then says so);
+        // the Worker answers getEmailSettings only for the owners.
+        post({ action: 'getTelegramSettings' }).then(r => (r && r.success) ? r : post({ action: 'getEmailSettings' }))
+          .then(r => { if (r && r.success) btn.style.display = ''; }).catch(() => {});
       }
       return { load, saveChat, saveRoute, resetRoute, checkAccess };
     })();
