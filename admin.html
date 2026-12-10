@@ -599,14 +599,14 @@
       <div style="font-size:0.82em;color:var(--text-muted);margin:2px 0 4px;">Where the admins read: reports for the owners, errors, new period started by the database.</div>
       <input type="text" id="tgAdmin" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:6px;" placeholder="@adminchannel or -1001234567890">
       <div id="tgAdminNote" style="font-size:0.82em;color:var(--text-muted);margin:2px 0 4px;"></div>
-      <button class="btn" style="margin:4px 0 0;" onclick="TelegramSettings.saveChat('admin')">💾 Save</button> <button class="btn secondary" style="margin:4px 0 0;" onclick="TelegramSettings.saveChat('admin', true)" title="Back to the default">↺ Default</button>
+      <button class="btn" style="margin:4px 0 0;" onclick="TelegramSettings.saveChat('admin')">💾 Save</button> <button class="btn secondary" style="margin:4px 0 0;" onclick="TelegramSettings.saveChat('admin', true)" title="Back to the default">↺ Default</button> <button class="btn secondary" style="margin:4px 0 0;" onclick="TelegramSettings.test('admin')" title="Post a test message to this channel">📨 Send test</button>
       <h4 style="margin:14px 0 4px;color:var(--primary)">👥 Clan channel</h4>
       <div style="font-size:0.82em;color:var(--text-muted);margin:2px 0 4px;">Where the clan reads. Empty: the admin channel is used instead.</div>
       <input type="text" id="tgClan" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:6px;" placeholder="@clanchannel or -1001234567890">
       <div id="tgClanNote" style="font-size:0.82em;color:var(--text-muted);margin:2px 0 4px;"></div>
-      <button class="btn" style="margin:4px 0 0;" onclick="TelegramSettings.saveChat('clan')">💾 Save</button> <button class="btn secondary" style="margin:4px 0 0;" onclick="TelegramSettings.saveChat('clan', true)" title="Back to the default">↺ Default</button>
+      <button class="btn" style="margin:4px 0 0;" onclick="TelegramSettings.saveChat('clan')">💾 Save</button> <button class="btn secondary" style="margin:4px 0 0;" onclick="TelegramSettings.saveChat('clan', true)" title="Back to the default">↺ Default</button> <button class="btn secondary" style="margin:4px 0 0;" onclick="TelegramSettings.test('clan')" title="Post a test message to this channel">📨 Send test</button>
       <h4 style="margin:14px 0 4px;color:var(--primary)">📬 What goes where</h4>
-      <div style="font-size:0.82em;color:var(--text-muted);margin:2px 0 4px;">Choosing a different channel saves at once. Growth checks and the chesttracker's own messages (Voltron imports, period resets, errors) are routed per clan on the Orchestrator page of TB Tools; the chesttracker posts the unmatched names of an import itself, so imports are off here.</div>
+      <div style="font-size:0.82em;color:var(--text-muted);margin:2px 0 4px;">Choosing a different channel saves at once. The clan channel is for what the members should read: the period results (the performance report at period end). Everything else goes to the admin channel by default. The chesttracker PC's own notices (growth checks, imports, period resets, towers, errors) are routed per clan on the Orchestrator page of TB Tools; it posts the unmatched names of an import itself, so imports are off here.</div>
       <div id="tgRoutes"></div>
       <div id="tgStatus" class="status" style="display:none;"></div>
     </div>
@@ -2175,6 +2175,13 @@
         } catch (e) { status(e.message, false); }
       }
       const saveChat = (which, reset) => update({ [which]: reset ? null : $(which === 'admin' ? 'tgAdmin' : 'tgClan').value }, reset ? 'Back to the default.' : '');
+      async function test(which) {
+        status('');
+        try {
+          const r = await post({ action: 'sendTelegramTest', which });
+          status((r && (r.message || r.error)) || 'No answer', !!(r && r.success));
+        } catch (e) { status(e.message, false); }
+      }
       const saveRoute = (sel) => update({ routes: { [sel.dataset.kind]: sel.value } });
       const resetRoute = (kind) => update({ routes: { [kind]: null } }, 'Back to the default.');
       function checkAccess() {
@@ -2185,7 +2192,7 @@
         post({ action: 'getTelegramSettings' }).then(r => (r && r.success) ? r : post({ action: 'getEmailSettings' }))
           .then(r => { if (r && r.success) btn.style.display = ''; }).catch(() => {});
       }
-      return { load, saveChat, saveRoute, resetRoute, checkAccess };
+      return { load, saveChat, saveRoute, resetRoute, test, checkAccess };
     })();
 
     // 🏷️ Chest Point Values: the points per chest (old "Chests 2.0" tab), changed on the
