@@ -14,10 +14,12 @@
  *                   Members entries to a current member (someone who came
  *                   back, maybe more than once, and was added as new); their
  *                   history then counts for that member.
- *  MemberTransfers  🔁 Member Transfers tab: ask another cCc clan for a
- *                   player's profile, answer the other clans' requests, view
- *                   / print a received profile and copy its troop and hero
- *                   levels and captain history into our records.
+ *  MemberTransfers  🔁 Member Transfers tab, in four sub-tabs: Inbox (answer the
+ *                   other clans' requests), New request (ask another cCc clan
+ *                   for a player's profile or transfer), Sent (our requests:
+ *                   view / print a received profile and copy its troop and hero
+ *                   levels and captain history into our records) and Profile
+ *                   lookup. Profiles open right below what they belong to.
  */
 (function () {
   'use strict';
@@ -452,15 +454,50 @@
   };
 
   // ===========================================================================
-  // Member Transfers
+  // Member Transfers: four sub-tabs (Inbox, New request, Sent, Profile lookup).
+  // Requests are one-line rows that open on click; a profile is always shown
+  // right below what it belongs to (no pop-up).
 
-  var MT = { data: null, container: null, open: {}, badge: null };
+  var MT = { data: null, container: null, open: {}, rows: {}, sub: 'inbox', badge: null, wired: false };
+
+  function injectStyles() {
+    if (document.getElementById('mtStyles')) return;
+    var s = document.createElement('style');
+    s.id = 'mtStyles';
+    s.textContent = ''
+      + '.mt-subtabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px;padding-bottom:10px;border-bottom:2px solid var(--border,#63585e);}'
+      + '.mt-sub{padding:8px 14px;border:1px solid var(--border,#63585e);background:#2a2529;color:var(--text,#e6ece8);border-radius:999px;font-weight:600;font-size:13px;cursor:pointer;}'
+      + '.mt-sub:hover{border-color:var(--primary,#557f6d);}'
+      + '.mt-sub.active{background:var(--primary,#557f6d);border-color:var(--primary,#557f6d);color:#fff;}'
+      + '.mt-pill{display:inline-block;min-width:18px;padding:0 6px;margin-left:4px;border-radius:9px;background:#ffb300;color:#222;font-size:11px;font-weight:700;text-align:center;}'
+      + '.mt-view{display:none;}.mt-view.active{display:block;}'
+      + '.mt-grp{display:flex;align-items:center;gap:8px;margin:18px 0 8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted,#b9b0be);text-align:left;}'
+      + '.mt-grp:first-child{margin-top:0;}.mt-grp:after{content:"";flex:1;height:1px;background:var(--border,#63585e);}'
+      + '.mt-grp.todo{color:#ffb300;}'
+      + '.mt-req{border:1px solid var(--border,#63585e);border-radius:10px;margin-bottom:8px;background:#2a2529;overflow:hidden;text-align:left;}'
+      + '.mt-req.todo{border-left:4px solid #ffb300;}'
+      + '.mt-head{display:grid;grid-template-columns:20px 1.2fr 1.4fr auto;gap:10px;align-items:center;padding:10px 12px;cursor:pointer;}'
+      + '.mt-head:hover{background:rgba(185,192,218,.08);}'
+      + '.mt-caret{transition:transform .15s;color:var(--text-muted,#b9b0be);font-size:11px;}.mt-req.open .mt-caret{transform:rotate(90deg);}'
+      + '.mt-body{display:none;padding:4px 14px 14px 42px;border-top:1px solid var(--border,#63585e);}.mt-req.open .mt-body{display:block;}'
+      + '.mt-tag{font-size:12px;color:#ffb300;margin-left:6px;}'
+      + '.mt-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;}'
+      + '.mt-move{border:1px solid #ffb300;background:rgba(255,179,0,.08);border-radius:8px;padding:10px;margin:6px 0 12px;font-size:13px;text-align:left;}'
+      + '.mt-move label{display:flex;gap:8px;align-items:center;text-transform:none;font-size:13px;font-weight:600;color:var(--text,#e6ece8);margin:0;}'
+      + '.mt-move input{width:auto;margin:0;}'
+      + '.mt-hist>summary{cursor:pointer;font-weight:600;color:var(--text-muted,#b9b0be);padding:6px 0;text-align:left;}'
+      + '@media(max-width:700px){.mt-head{grid-template-columns:20px 1fr auto;}.mt-c3{display:none;}.mt-body{padding-left:14px;}}';
+    document.head.appendChild(s);
+  }
 
   function statusChip(s) {
-    var c = { waiting: '#ffb300', approved: '#43a047', declined: '#e53935' }[s] || '#888';
+    var c = { waiting: '#b58200', approved: '#43a047', declined: '#e53935' }[s] || '#888';
     var t = { waiting: '⏳ waiting', approved: '✅ approved', declined: '⛔ declined' }[s] || s;
-    return '<span style="display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600;color:#fff;background:' + c + ';">' + t + '</span>';
+    return '<span style="display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600;color:#fff;background:' + c + ';white-space:nowrap;">' + t + '</span>';
   }
+  var todoChip = function (t) { return '<span style="display:inline-block;padding:0 8px;border-radius:10px;font-size:12px;font-weight:600;border:1px solid #ffb300;color:#ffb300;white-space:nowrap;margin-right:4px;">' + t + '</span>'; };
+  var pill = function (n) { return n ? '<span class="mt-pill">' + n + '</span>' : ''; };
+  var small = function (t, extra) { return '<div style="font-size:12px;' + (extra || muted) + 'margin-top:6px;">' + t + '</div>'; };
 
   function memberOptions(list, filter) {
     return list.filter(filter || function () { return true; }).map(function (m) {
@@ -468,108 +505,150 @@
     }).join('');
   }
 
+  /** One collapsed row: a summary line that opens the details on click. */
+  function reqRow(id, cls, left, middle, right, body) {
+    return '<div class="mt-req' + (cls ? ' ' + cls : '') + (MT.rows[id] ? ' open' : '') + '" data-mt-req="' + esc(id) + '">'
+      + '<div class="mt-head" data-mt-toggle="' + esc(id) + '"><span class="mt-caret">▶</span>'
+      + '<div>' + left + '</div><div class="mt-c3" style="font-size:12px;' + muted + '">' + middle + '</div><div>' + right + '</div></div>'
+      + '<div class="mt-body">' + body + '</div></div>';
+  }
+
+  function incomingRow(r, d) {
+    var waiting = r.status === 'waiting';
+    var body = '';
+    if (waiting) {
+      var guess = d.members.map(function (m) { return { m: m, s: likeness(r.playerName, { name: m.name }) }; }).sort(function (a, b) { return b.s - a.s; })[0];
+      body += '<div class="form-grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin:10px 0 0;">'
+        + '<div><label>Which of our members?</label><select data-mt-member="' + esc(r.id) + '" data-mt-guess="' + esc(guess && guess.s >= 50 ? guess.m.name : '') + '"><option value="">— pick —</option>' + memberOptions(d.members) + '</select>'
+        + (guess && guess.s >= 50 ? '<div class="note" style="color:#81c784;">Likely match picked, change it if it is wrong</div>' : '') + '</div>'
+        + '<div><label>Note (optional)</label><input type="text" data-mt-note="' + esc(r.id) + '" placeholder="Shown to them"></div></div>'
+        + (r.move ? '<div style="font-size:12px;color:#ffb300;text-align:left;">Approving removes this member here: end date ' + esc(r.transferDate) + ', reason "Transferred to ' + esc(r.otherClan) + '". A former member stays as is.</div>' : '')
+        + '<div class="mt-actions"><button class="' + secondaryBtn + '" data-mt-preview="' + esc(r.id) + '">👁️ Preview</button>'
+        + '<button class="btn" data-mt-approve="' + esc(r.id) + '">✅ Approve</button>'
+        + '<button class="btn danger" data-mt-decline="' + esc(r.id) + '" style="background:#c62828;color:#fff;">⛔ Decline</button></div>'
+        + '<div class="status" data-mt-rowstatus="' + esc(r.id) + '" style="display:none;"></div>'
+        + '<div data-mt-previewbox="' + esc(r.id) + '"></div>';
+    } else {
+      body += small((r.matchedMember ? 'Matched as <b>' + esc(r.matchedMember) + '</b>. ' : '')
+        + (r.answeredBy ? 'Answered by ' + esc(r.answeredBy) + ', ' + esc(fmtDate(r.answeredAt)) + '. ' : '')
+        + (r.answerNote ? '“' + esc(r.answerNote) + '” ' : '') + (r.moveResult ? esc(r.moveResult) : ''));
+    }
+    if (r.note) body += small('Their note: “' + esc(r.note) + '”');
+    return reqRow(r.id, waiting ? 'todo' : '',
+      '<b>' + esc(r.playerName) + '</b>' + (r.move ? '<span class="mt-tag">🔁 transfer ' + esc(r.transferDate) + '</span>' : ''),
+      esc(r.otherClan) + ' · asked ' + esc(fmtDate(r.requestedAt)) + (r.requestedBy ? ' by ' + esc(r.requestedBy) : ''),
+      statusChip(r.status), body);
+  }
+
+  /** A received profile, with the copy-levels box and print button, shown inside its row. */
+  function receivedHtml(r, d) {
+    return '<div style="margin-top:10px;">' + profileHtml(r.profile)
+      + '<div style="margin-top:10px;' + box + '"><b>Copy the latest troop and hero levels and the captain history into our records</b>'
+      + (r.levelsCopiedAt ? ' <span style="font-size:12px;' + muted + '">(copied before, ' + esc(fmtDate(r.levelsCopiedAt)) + ')</span>' : '')
+      + '<div class="form-grid" style="grid-template-columns:2fr 1fr;margin:8px 0 0;align-items:end;"><div><label>For our member</label><select data-mt-copyto="' + esc(r.id) + '"><option value="">— pick —</option>'
+      + memberOptions(d.members, function (m) { return m.status === 'current'; }) + '</select></div>'
+      + '<div><button class="btn" data-mt-copy="' + esc(r.id) + '">⬇️ Copy levels</button></div></div>'
+      + '<div class="status" data-mt-rowstatus="' + esc(r.id) + '" style="display:none;"></div></div>'
+      + '<button class="' + secondaryBtn + '" style="margin-top:10px;" data-mt-print="' + esc(r.id) + '">🖨️ Print / save as PDF</button></div>';
+  }
+
+  /** Which group an outgoing request belongs to: 'todo' (we have to act), 'waiting' (their answer) or 'done'. */
+  function outgoingGroup(r) {
+    if (r.profile && !r.levelsCopiedAt && !r.move) return 'todo';
+    if (r.move && r.moveResult && !r.moveDoneAt) return 'todo';
+    return r.status === 'waiting' ? 'waiting' : 'done';
+  }
+
+  function outgoingRow(r, d) {
+    var g = outgoingGroup(r);
+    var stuck = r.move && r.moveResult && !r.moveDoneAt;
+    var info = 'Asked ' + esc(fmtDate(r.requestedAt)) + (r.requestedBy ? ' by ' + esc(r.requestedBy) : '') + (r.note ? ' · “' + esc(r.note) + '”' : '')
+      + (r.answeredAt ? ' · answered ' + esc(fmtDate(r.answeredAt)) + (r.answeredBy ? ' by ' + esc(r.answeredBy) : '') : '')
+      + (r.answerNote ? ' · “' + esc(r.answerNote) + '”' : '');
+    var body = small(info);
+    if (r.move) {
+      body += small('🔁 Transfer: joins as "' + esc(r.nameHere || r.playerName) + '" on ' + esc(r.transferDate), 'color:#ffb300;');
+      if (r.moveResult) body += small((r.moveDoneAt ? '✅ ' : '⚠️ ') + esc(r.moveResult) + (r.moveDoneAt ? '' : ' (tried again when this page is opened)'), r.moveDoneAt ? muted : 'color:#e57373;');
+    }
+    if (g === 'todo' && r.profile && !r.levelsCopiedAt && !r.move) {
+      body += small('Next step: click <b>👁️ View profile</b>, pick our member under <b>For our member</b> and click <b>⬇️ Copy levels</b>. That adds their troop and hero levels and their captain history to our records.');
+    }
+    body += '<div class="mt-actions">' + (r.profile ? '<button class="btn" data-mt-view="' + esc(r.id) + '">' + (MT.open[r.id] ? '🔼 Hide profile' : '👁️ View profile') + '</button>' : '')
+      + '<button class="' + secondaryBtn + '" data-mt-cancel="' + esc(r.id) + '">' + (r.status === 'waiting' ? '✖ Withdraw' : '🗑️ Remove') + '</button></div>'
+      + '<div data-mt-profilebox="' + esc(r.id) + '">' + (r.profile && MT.open[r.id] ? receivedHtml(r, d) : '') + '</div>';
+    return reqRow(r.id, g === 'todo' ? 'todo' : '',
+      '<b>' + esc(r.playerName) + '</b>' + (r.move ? '<span class="mt-tag">🔁 joins ' + esc(r.transferDate) + '</span>' : ''),
+      'from ' + esc(r.otherClan) + ' · asked ' + esc(fmtDate(r.requestedAt)),
+      (stuck ? todoChip('⚠️ move not finished') : (g === 'todo' ? todoChip('⬇️ levels not copied') : '')) + statusChip(r.status), body);
+  }
+
   function renderTransfers() {
     var c = MT.container;
     var d = MT.data;
     if (!c || !d) return;
+    injectStyles();
+    var waitingIn = d.incoming.filter(function (r) { return r.status === 'waiting'; });
+    var historyIn = d.incoming.filter(function (r) { return r.status !== 'waiting'; });
+    var out = { todo: [], waiting: [], done: [] };
+    d.outgoing.forEach(function (r) { out[outgoingGroup(r)].push(r); });
     var html = '';
     if (!d.ready) {
-      html += '<div class="status err" style="margin-bottom:12px;">Member transfers are not switched on for this clan yet (the Worker needs TRANSFER_KEY and TRANSFER_CLANS). You can still preview a member\'s profile below.</div>';
+      html += '<div class="status err" style="margin-bottom:12px;">Member transfers are not switched on for this clan yet (the Worker needs TRANSFER_KEY and TRANSFER_CLANS). You can still look at a member\'s profile under Profile lookup.</div>';
     }
     var errs = Object.keys(d.errors || {});
     if (errs.length) html += '<div class="status err" style="margin-bottom:12px;">Could not check: ' + errs.map(function (k) { return esc(d.errors[k]); }).join('; ') + '</div>';
 
-    // Ask another clan
-    html += '<h4 style="margin:0 0 6px;text-align:left;">📨 Ask another clan for a member (transfer) or their profile</h4>'
-      + '<p style="' + muted + 'font-size:13px;margin:0 0 8px;text-align:left;">For a player who joined us from another cCc clan. Their superiors choose which member it is and approve before anything is shared or moved. '
+    var tabs = [['inbox', '📥 Inbox', pill(waitingIn.length)], ['new', '📨 New request', ''], ['sent', '📤 Sent', pill(out.todo.length)], ['lookup', '🗂️ Profile lookup', '']];
+    html += '<div class="mt-subtabs">' + tabs.map(function (t) {
+      return '<button type="button" class="mt-sub' + (MT.sub === t[0] ? ' active' : '') + '" data-mt-sub="' + t[0] + '">' + t[1] + ' ' + t[2] + '</button>';
+    }).join('') + '</div>';
+
+    // ---- Inbox: requests from other clans
+    html += '<div class="mt-view' + (MT.sub === 'inbox' ? ' active' : '') + '" data-mt-viewpane="inbox">'
+      + '<div class="mt-grp todo">⏳ Needs your answer (' + waitingIn.length + ')</div>'
+      + (waitingIn.length ? waitingIn.map(function (r) { return incomingRow(r, d); }).join('') : '<p style="' + muted + 'text-align:left;margin:0;">' + (d.incoming.length ? '🎉 Nothing waiting.' : 'No requests.') + '</p>')
+      + (historyIn.length ? '<details class="mt-hist" style="margin-top:14px;"><summary>History (' + historyIn.length + '): answered requests</summary><div style="margin-top:8px;">'
+        + historyIn.map(function (r) { return incomingRow(r, d); }).join('') + '</div></details>' : '')
+      + '</div>';
+
+    // ---- New request
+    html += '<div class="mt-view' + (MT.sub === 'new' ? ' active' : '') + '" data-mt-viewpane="new">'
+      + '<details style="margin:0 0 12px;font-size:13px;' + muted + 'text-align:left;"><summary style="cursor:pointer;color:var(--primary-soft);font-weight:600;">How does this work?</summary>'
+      + '<p style="margin:6px 0 0;">For a player who joined us from another cCc clan. Their superiors choose which member it is and approve before anything is shared or moved. '
       + 'With <b>Move the member</b> ticked, approving removes them there (end date = the transfer date, reason "Transferred to ' + esc(d.clan || 'us') + '") and adds them here with that date as join date, with their troop, hero and captain levels and their login. '
-      + 'Added them here by hand already? Pick them under <b>Their name here</b>: nothing is added twice, and a login linked here is kept.</p>'
-      + '<div class="form-grid" style="grid-template-columns:1fr 1fr 1fr;">'
+      + 'Added them here by hand already? Pick them under <b>Their name here</b>: nothing is added twice, and a login linked here is kept.</p></details>'
+      + '<div class="form-grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));">'
       + '<div><label for="mtClan">Clan</label><select id="mtClan">' + (d.clans || []).map(function (cl) { return '<option>' + esc(cl) + '</option>'; }).join('') + '</select></div>'
       + '<div><label for="mtPlayer">Their name in that clan</label><input type="text" id="mtPlayer" placeholder="Player name there"></div>'
       + '<div><label for="mtNameHere">Their name here</label><input type="text" id="mtNameHere" list="mtMemberList" placeholder="Same as there (or pick a member)">'
       + '<datalist id="mtMemberList">' + d.members.filter(function (m) { return m.status === 'current'; }).map(function (m) { return '<option value="' + esc(m.name) + '"></option>'; }).join('') + '</datalist>'
       + '<div id="mtNameHereNote" style="font-size:12px;text-align:left;margin-top:2px;"></div></div>'
-      + '<div><label for="mtDate">Transfer date</label><input type="date" id="mtDate" value="' + today() + '"></div>'
-      + '<div style="grid-column:span 2;"><label for="mtNote">Note (optional)</label><input type="text" id="mtNote" placeholder="e.g. moved over in the merge"></div>'
-      + '</div><label style="display:flex;align-items:center;gap:6px;margin:4px 0 8px;text-align:left;text-transform:none;font-weight:normal;"><input type="checkbox" id="mtMove" checked style="width:auto;margin:0;"> 🔁 Move the member: remove there, add here with the transfer date, copy their levels</label>'
+      + '<div><label for="mtDate">Transfer date</label><input type="date" id="mtDate" value="' + today() + '"></div></div>'
+      + '<div class="form-grid" style="grid-template-columns:1fr;"><div><label for="mtNote">Note (optional)</label><input type="text" id="mtNote" placeholder="e.g. moved over in the merge"></div></div>'
+      + '<div class="mt-move"><label><input type="checkbox" id="mtMove" checked> 🔁 Move the member</label>'
+      + '<div style="font-size:12px;' + muted + 'margin:4px 0 0 24px;">Remove there, add here with the transfer date, copy their levels. Untick to only ask for their profile.</div></div>'
       + '<button class="btn" id="mtSend"' + (d.ready ? '' : ' disabled') + '>📨 Send request</button>'
-      + '<div id="mtSendStatus" class="status" style="display:none;"></div>';
+      + '<div id="mtSendStatus" class="status" style="display:none;"></div></div>';
 
-    // Incoming
-    var waitingIn = d.incoming.filter(function (r) { return r.status === 'waiting'; }).length;
-    html += '<h4 style="margin:22px 0 6px;text-align:left;">📥 Requests from other clans' + (waitingIn ? ' <span style="color:#ffb300;">(' + waitingIn + ' waiting)</span>' : '') + '</h4>';
-    if (!d.incoming.length) html += '<p style="' + muted + 'text-align:left;">No requests.</p>';
-    else {
-      html += '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr>'
-        + ['From', 'Player asked for', 'Asked', 'Status', ''].map(function (h) { return '<th style="' + cell + '">' + h + '</th>'; }).join('') + '</tr></thead><tbody>';
-      d.incoming.forEach(function (r) {
-        html += '<tr><td style="' + cell + '">' + esc(r.otherClan) + '</td>'
-          + '<td style="' + cell + '"><b>' + esc(r.playerName) + '</b>' + (r.note ? '<br><span style="' + muted + '">' + esc(r.note) + '</span>' : '')
-          + (r.move ? '<br><span style="color:#ffb300;font-size:12px;">🔁 Transfer on ' + esc(r.transferDate) + '</span>' : '')
-          + (r.moveResult ? '<br><span style="' + muted + 'font-size:12px;">' + esc(r.moveResult) + '</span>' : '') + '</td>'
-          + '<td style="' + cell + '">' + esc(fmtDate(r.requestedAt)) + (r.requestedBy ? '<br><span style="' + muted + '">' + esc(r.requestedBy) + '</span>' : '') + '</td>'
-          + '<td style="' + cell + '">' + statusChip(r.status) + (r.matchedMember ? '<br><span style="' + muted + '">as ' + esc(r.matchedMember) + '</span>' : '')
-          + (r.answeredBy ? '<br><span style="' + muted + '">' + esc(r.answeredBy) + ', ' + esc(fmtDate(r.answeredAt)) + '</span>' : '') + (r.answerNote ? '<br><span style="' + muted + '">“' + esc(r.answerNote) + '”</span>' : '') + '</td>'
-          + '<td style="' + cell + 'min-width:260px;">';
-        if (r.status === 'waiting') {
-          var guess = d.members.map(function (m) { return { m: m, s: likeness(r.playerName, { name: m.name }) }; }).sort(function (a, b) { return b.s - a.s; })[0];
-          html += '<div class="form-grid" style="grid-template-columns:1fr;margin-bottom:6px;"><div><label>Which of our members?</label><select data-mt-member="' + esc(r.id) + '" data-mt-guess="' + esc(guess && guess.s >= 50 ? guess.m.name : '') + '"><option value="">— pick —</option>' + memberOptions(d.members) + '</select></div>'
-            + '<div><label>Note (optional)</label><input type="text" data-mt-note="' + esc(r.id) + '" placeholder="Shown to them"></div></div>'
-            + (r.move ? '<div style="font-size:12px;color:#ffb300;margin-bottom:6px;text-align:left;">Approving removes this member here: end date ' + esc(r.transferDate) + ', reason "Transferred to ' + esc(r.otherClan) + '". A former member stays as is.</div>' : '')
-            + '<button class="' + secondaryBtn + '" data-mt-preview="' + esc(r.id) + '">👁️ Preview</button> '
-            + '<button class="btn" data-mt-approve="' + esc(r.id) + '">✅ Approve</button> '
-            + '<button class="btn danger" data-mt-decline="' + esc(r.id) + '" style="background:#c62828;color:#fff;">⛔ Decline</button>'
-            + '<div class="status" data-mt-rowstatus="' + esc(r.id) + '" style="display:none;"></div>'
-            + '<div data-mt-previewbox="' + esc(r.id) + '"></div>';
-        }
-        html += '</td></tr>';
-      });
-      html += '</tbody></table></div>';
+    // ---- Sent: our requests
+    function group(title, cls, list) {
+      return list.length ? '<div class="mt-grp ' + cls + '">' + title + ' (' + list.length + ')</div>' + list.map(function (r) { return outgoingRow(r, d); }).join('') : '';
     }
+    html += '<div class="mt-view' + (MT.sub === 'sent' ? ' active' : '') + '" data-mt-viewpane="sent">'
+      + (d.outgoing.length ? '' : '<p style="' + muted + 'text-align:left;margin:0;">No requests sent.</p>')
+      + group('⚡ Needs action', 'todo', out.todo) + group('⏳ Waiting for their answer', '', out.waiting)
+      + (out.done.length ? '<details class="mt-hist" style="margin-top:14px;"' + (out.todo.length || out.waiting.length ? '' : ' open') + '><summary>Completed (' + out.done.length + ')</summary><div style="margin-top:8px;">'
+        + out.done.map(function (r) { return outgoingRow(r, d); }).join('') + '</div></details>' : '')
+      + '</div>';
 
-    // Outgoing
-    html += '<h4 style="margin:22px 0 6px;text-align:left;">📤 Our requests</h4>';
-    if (!d.outgoing.length) html += '<p style="' + muted + 'text-align:left;">No requests sent.</p>';
-    else {
-      d.outgoing.forEach(function (r) {
-        html += '<div style="' + box + 'margin-bottom:10px;text-align:left;">'
-          + '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;">'
-          + '<div><b>' + esc(r.playerName) + '</b> from <b>' + esc(r.otherClan) + '</b> ' + statusChip(r.status)
-          + '<br><span style="font-size:12px;' + muted + '">Asked ' + esc(fmtDate(r.requestedAt)) + (r.requestedBy ? ' by ' + esc(r.requestedBy) : '') + (r.note ? ' · “' + esc(r.note) + '”' : '')
-          + (r.answeredAt ? ' · answered ' + esc(fmtDate(r.answeredAt)) + (r.answeredBy ? ' by ' + esc(r.answeredBy) : '') : '')
-          + (r.answerNote ? ' · “' + esc(r.answerNote) + '”' : '') + '</span>'
-          + (r.move ? '<br><span style="font-size:12px;color:#ffb300;">🔁 Transfer: joins as "' + esc(r.nameHere || r.playerName) + '" on ' + esc(r.transferDate) + '</span>'
-            + (r.moveResult ? '<br><span style="font-size:12px;' + (r.moveDoneAt ? muted : 'color:#e57373;') + '">' + (r.moveDoneAt ? '✅ ' : '⚠️ ') + esc(r.moveResult) + (r.moveDoneAt ? '' : ' (tried again when this page is opened)') + '</span>' : '') : '')
-          + '</div>'
-          + '<div>' + (r.profile ? '<button class="btn" data-mt-view="' + esc(r.id) + '">' + (MT.open[r.id] ? '🔼 Hide profile' : '👁️ View profile') + '</button> ' : '')
-          + '<button class="' + secondaryBtn + '" data-mt-cancel="' + esc(r.id) + '">' + (r.status === 'waiting' ? '✖ Withdraw' : '🗑️ Remove') + '</button></div></div>';
-        if (r.profile && !MT.open[r.id] && !r.levelsCopiedAt && !r.move) {
-          html += '<div style="margin-top:8px;font-size:13px;' + muted + '">Next step: click <b>👁️ View profile</b>, pick our member under <b>For our member</b> '
-            + 'and click <b>⬇️ Copy levels</b>. That adds their troop and hero levels and their captain history to our records.</div>';
-        }
-        if (r.profile && MT.open[r.id]) {
-          html += '<div style="margin-top:10px;">' + profileHtml(r.profile)
-            + '<div style="margin-top:10px;' + box + '"><b>Copy the latest troop and hero levels and the captain history into our records</b>'
-            + (r.levelsCopiedAt ? ' <span style="font-size:12px;' + muted + '">(copied before, ' + esc(fmtDate(r.levelsCopiedAt)) + ')</span>' : '')
-            + '<div class="form-grid" style="grid-template-columns:2fr 1fr;margin:8px 0 0;align-items:end;"><div><label>For our member</label><select data-mt-copyto="' + esc(r.id) + '"><option value="">— pick —</option>'
-            + memberOptions(d.members, function (m) { return m.status === 'current'; }) + '</select></div>'
-            + '<div><button class="btn" data-mt-copy="' + esc(r.id) + '">⬇️ Copy levels</button></div></div>'
-            + '<div class="status" data-mt-rowstatus="' + esc(r.id) + '" style="display:none;"></div></div>'
-            + '<button class="' + secondaryBtn + '" style="margin-top:10px;" data-mt-print="' + esc(r.id) + '">🖨️ Print / save as PDF</button></div>';
-        }
-        html += '</div>';
-      });
-    }
-
-    // Preview any of our own members
-    html += '<h4 style="margin:22px 0 6px;text-align:left;">🗂️ Profile of one of our members</h4>'
-      + '<p style="' + muted + 'font-size:13px;margin:0 0 8px;text-align:left;">What another clan would receive — also handy to print a (former) member\'s full record.</p>'
+    // ---- Profile lookup: any of our members
+    html += '<div class="mt-view' + (MT.sub === 'lookup' ? ' active' : '') + '" data-mt-viewpane="lookup">'
+      + '<p style="' + muted + 'font-size:13px;margin:0 0 8px;text-align:left;">What another clan would receive. Also handy to print a (former) member\'s full record.</p>'
       + '<div class="form-grid" style="grid-template-columns:2fr 1fr;align-items:end;"><div><label for="mtOwn">Member</label><select id="mtOwn"><option value="">— pick —</option>' + memberOptions(d.members) + '</select></div>'
-      + '<div><button class="' + secondaryBtn + '" id="mtOwnShow">👁️ Show profile</button></div></div><div id="mtOwnBox"></div>';
+      + '<div><button class="' + secondaryBtn + '" id="mtOwnShow">👁️ Show profile</button></div></div><div id="mtOwnBox"></div></div>';
 
     c.innerHTML = html;
-    wireTransfers();
+    afterRender();
   }
 
   function rowStatus(id, msg, ok) {
@@ -591,100 +670,127 @@
     el.innerHTML = like.length ? '<span style="color:#ffb300;">Already here under another name? </span>' + like.map(function (x) {
       return '<a href="#" data-mt-pickhere="' + esc(x.m.name) + '">' + esc(x.m.name) + '</a>';
     }).join(', ') + '<span style="color:#ffb300;"> — pick it, or a new member "' + esc(typed) + '" is added.</span>' : '';
-    el.querySelectorAll('[data-mt-pickhere]').forEach(function (a) {
-      a.addEventListener('click', function (e) { e.preventDefault(); $('mtNameHere').value = a.getAttribute('data-mt-pickhere'); nameHereNote(); });
+  }
+
+  /** After every draw: a likely match is picked already (the superior can change it). */
+  function afterRender() {
+    MT.container.querySelectorAll('select[data-mt-guess]').forEach(function (sel) {
+      if (!sel.value && sel.getAttribute('data-mt-guess')) sel.value = sel.getAttribute('data-mt-guess');
     });
   }
 
-  function wireTransfers() {
-    var c = MT.container;
-    if ($('mtNameHere')) { $('mtNameHere').addEventListener('input', nameHereNote); $('mtPlayer').addEventListener('input', nameHereNote); }
-    var send = $('mtSend');
-    if (send) send.addEventListener('click', function () {
-      var st = $('mtSendStatus');
-      var playerName = $('mtPlayer').value.trim();
-      if (!playerName) { setStatus(st, 'Enter the player\'s name in that clan.', false); return; }
-      setStatus(st, 'Sending…');
-      send.disabled = true;
-      var move = $('mtMove').checked;
-      var date = $('mtDate').value;
-      if (move && !date) { setStatus(st, 'Pick the transfer date.', false); return; }
-      if (move && !confirm('Transfer "' + playerName + '" from ' + $('mtClan').value + ' to us on ' + date + '? Once their superiors approve, the player is removed there and added here' + ($('mtNameHere').value.trim() ? ' as "' + $('mtNameHere').value.trim() + '"' : '') + '.')) return;
-      post({ action: 'requestTransferProfile', toClan: $('mtClan').value, playerName: playerName, note: $('mtNote').value.trim(),
-        move: move, transferDate: date, nameHere: $('mtNameHere').value.trim() }).then(function (r) {
-        send.disabled = false;
-        if (r && r.success) { window.MemberTransfers.load().then(function () { setStatus($('mtSendStatus'), r.message, true); }); }
-        else setStatus(st, (r && (r.message || r.error)) || 'Failed.', false);
-      }).catch(function (e) { send.disabled = false; setStatus(st, 'Error: ' + e.message, false); });
-    });
-    // A likely match is picked already (the superior can change it).
-    c.querySelectorAll('select[data-mt-guess]').forEach(function (sel) {
-      if (!sel.value && sel.getAttribute('data-mt-guess')) sel.value = sel.getAttribute('data-mt-guess');
-    });
-    c.querySelectorAll('[data-mt-preview]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var id = b.getAttribute('data-mt-preview');
-        var name = q('data-mt-member', id).value;
-        var target = q('data-mt-previewbox', id);
-        if (!name) { rowStatus(id, 'Pick which member it is first.', false); return; }
-        if (target.innerHTML) { target.innerHTML = ''; return; }
-        showProfile(name, target, id);
-      });
-    });
-    c.querySelectorAll('[data-mt-approve]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var id = b.getAttribute('data-mt-approve');
-        var name = q('data-mt-member', id).value;
-        var req = MT.data.incoming.find(function (r) { return r.id === id; });
-        if (!name) { rowStatus(id, 'Pick which member it is first.', false); return; }
-        if (!confirm(req.move
-          ? 'Transfer "' + name + '" to ' + req.otherClan + '? Their profile is shared, and if they are a member here they are removed (end date ' + req.transferDate + ', "Transferred to ' + req.otherClan + '").'
-          : 'Share the profile of "' + name + '" with ' + req.otherClan + '?')) return;
-        answer(id, true, name);
-      });
-    });
-    c.querySelectorAll('[data-mt-decline]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var id = b.getAttribute('data-mt-decline');
-        if (!confirm('Decline this request?')) return;
-        answer(id, false, '');
-      });
-    });
-    c.querySelectorAll('[data-mt-view]').forEach(function (b) {
-      b.addEventListener('click', function () { var id = b.getAttribute('data-mt-view'); MT.open[id] = !MT.open[id]; renderTransfers(); });
-    });
-    c.querySelectorAll('[data-mt-cancel]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var id = b.getAttribute('data-mt-cancel');
-        var r = MT.data.outgoing.find(function (x) { return x.id === id; });
-        if (!confirm(r && r.status === 'waiting' ? 'Withdraw this request?' : 'Remove this request (and the received profile) from the list?')) return;
-        post({ action: 'cancelTransferRequest', id: id }).then(function () { window.MemberTransfers.load(); });
-      });
-    });
-    c.querySelectorAll('[data-mt-copy]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var id = b.getAttribute('data-mt-copy');
-        var name = q('data-mt-copyto', id).value;
-        if (!name) { rowStatus(id, 'Pick our member first.', false); return; }
-        if (!confirm('Add the received troop and hero levels (dated today) and captain history (with its own dates) to "' + name + '"?')) return;
-        rowStatus(id, 'Copying…');
-        post({ action: 'copyTransferLevels', id: id, memberName: name }).then(function (r) {
-          rowStatus(id, (r && (r.message || r.error)) || 'Failed.', !!(r && r.success));
-          if (r && r.success && MT.onLevelsCopied) MT.onLevelsCopied();
-        }).catch(function (e) { rowStatus(id, 'Error: ' + e.message, false); });
-      });
-    });
-    c.querySelectorAll('[data-mt-print]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var r = MT.data.outgoing.find(function (x) { return x.id === b.getAttribute('data-mt-print'); });
-        if (r && r.profile) printProfile(r.profile);
-      });
-    });
-    var own = $('mtOwnShow');
-    if (own) own.addEventListener('click', function () {
-      var name = $('mtOwn').value;
-      if (!name) return;
-      showProfile(name, $('mtOwnBox'), null, true);
+  function sendRequest(send) {
+    var st = $('mtSendStatus');
+    var playerName = $('mtPlayer').value.trim();
+    var move = $('mtMove').checked;
+    var date = $('mtDate').value;
+    if (!playerName) { setStatus(st, 'Enter the player\'s name in that clan.', false); return; }
+    if (move && !date) { setStatus(st, 'Pick the transfer date.', false); return; }
+    if (move && !confirm('Transfer "' + playerName + '" from ' + $('mtClan').value + ' to us on ' + date + '? Once their superiors approve, the player is removed there and added here' + ($('mtNameHere').value.trim() ? ' as "' + $('mtNameHere').value.trim() + '"' : '') + '.')) return;
+    setStatus(st, 'Sending…');
+    send.disabled = true;
+    post({ action: 'requestTransferProfile', toClan: $('mtClan').value, playerName: playerName, note: $('mtNote').value.trim(),
+      move: move, transferDate: date, nameHere: $('mtNameHere').value.trim() }).then(function (r) {
+      send.disabled = false;
+      if (r && r.success) { window.MemberTransfers.load().then(function () { setStatus($('mtSendStatus'), r.message, true); }); }
+      else setStatus(st, (r && (r.message || r.error)) || 'Failed.', false);
+    }).catch(function (e) { send.disabled = false; setStatus(st, 'Error: ' + e.message, false); });
+  }
+
+  /** One click handler for the whole tab (the tab is redrawn often). */
+  function onClick(e) {
+    var t = e.target;
+    var el = function (attr) { return t.closest ? t.closest('[' + attr + ']') : null; };
+    var b, id;
+    if ((b = el('data-mt-pickhere'))) { e.preventDefault(); $('mtNameHere').value = b.getAttribute('data-mt-pickhere'); nameHereNote(); return; }
+    if ((b = el('data-mt-sub'))) {
+      MT.sub = b.getAttribute('data-mt-sub');
+      MT.container.querySelectorAll('[data-mt-sub]').forEach(function (x) { x.classList.toggle('active', x === b); });
+      MT.container.querySelectorAll('[data-mt-viewpane]').forEach(function (v) { v.classList.toggle('active', v.getAttribute('data-mt-viewpane') === MT.sub); });
+      return;
+    }
+    if ((b = el('data-mt-toggle'))) {
+      id = b.getAttribute('data-mt-toggle');
+      var row = b.parentElement, open = !row.classList.contains('open');
+      // one open row at a time within the same list
+      row.parentElement.querySelectorAll('.mt-req.open').forEach(function (x) { x.classList.remove('open'); MT.rows[x.getAttribute('data-mt-req')] = false; });
+      row.classList.toggle('open', open);
+      MT.rows[id] = open;
+      return;
+    }
+    if (t.closest && t.closest('#mtSend')) { sendRequest($('mtSend')); return; }
+    if ((b = el('data-mt-preview'))) {
+      id = b.getAttribute('data-mt-preview');
+      var name = q('data-mt-member', id).value;
+      var target = q('data-mt-previewbox', id);
+      if (!name) { rowStatus(id, 'Pick which member it is first.', false); return; }
+      rowStatus(id, '');
+      if (target.innerHTML) { target.innerHTML = ''; return; }
+      showProfile(name, target, id, true);
+      return;
+    }
+    if ((b = el('data-mt-approve'))) {
+      id = b.getAttribute('data-mt-approve');
+      var who = q('data-mt-member', id).value;
+      var req = MT.data.incoming.find(function (r) { return r.id === id; });
+      if (!who) { rowStatus(id, 'Pick which member it is first.', false); return; }
+      if (!confirm(req.move
+        ? 'Transfer "' + who + '" to ' + req.otherClan + '? Their profile is shared, and if they are a member here they are removed (end date ' + req.transferDate + ', "Transferred to ' + req.otherClan + '").'
+        : 'Share the profile of "' + who + '" with ' + req.otherClan + '?')) return;
+      answer(id, true, who);
+      return;
+    }
+    if ((b = el('data-mt-decline'))) {
+      id = b.getAttribute('data-mt-decline');
+      if (!confirm('Decline this request?')) return;
+      answer(id, false, '');
+      return;
+    }
+    if ((b = el('data-mt-view'))) {
+      id = b.getAttribute('data-mt-view');
+      var r = MT.data.outgoing.find(function (x) { return x.id === id; });
+      if (!r || !r.profile) return;
+      MT.open[id] = !MT.open[id];
+      q('data-mt-profilebox', id).innerHTML = MT.open[id] ? receivedHtml(r, MT.data) : '';
+      b.textContent = MT.open[id] ? '🔼 Hide profile' : '👁️ View profile';
+      return;
+    }
+    if ((b = el('data-mt-cancel'))) {
+      id = b.getAttribute('data-mt-cancel');
+      var o = MT.data.outgoing.find(function (x) { return x.id === id; });
+      if (!confirm(o && o.status === 'waiting' ? 'Withdraw this request?' : 'Remove this request (and the received profile) from the list?')) return;
+      post({ action: 'cancelTransferRequest', id: id }).then(function () { window.MemberTransfers.load(); });
+      return;
+    }
+    if ((b = el('data-mt-copy'))) {
+      id = b.getAttribute('data-mt-copy');
+      var to = q('data-mt-copyto', id).value;
+      if (!to) { rowStatus(id, 'Pick our member first.', false); return; }
+      if (!confirm('Add the received troop and hero levels (dated today) and captain history (with its own dates) to "' + to + '"?')) return;
+      rowStatus(id, 'Copying…');
+      post({ action: 'copyTransferLevels', id: id, memberName: to }).then(function (r2) {
+        rowStatus(id, (r2 && (r2.message || r2.error)) || 'Failed.', !!(r2 && r2.success));
+        if (r2 && r2.success && MT.onLevelsCopied) MT.onLevelsCopied();
+      }).catch(function (err) { rowStatus(id, 'Error: ' + err.message, false); });
+      return;
+    }
+    if ((b = el('data-mt-print'))) {
+      var pr = MT.data.outgoing.find(function (x) { return x.id === b.getAttribute('data-mt-print'); });
+      if (pr && pr.profile) printProfile(pr.profile);
+      return;
+    }
+    if (t.id === 'mtOwnShow') {
+      var own = $('mtOwn').value;
+      if (own) showProfile(own, $('mtOwnBox'), null, true);
+    }
+  }
+
+  function wireOnce() {
+    if (MT.wired || !MT.container) return;
+    MT.wired = true;
+    MT.container.addEventListener('click', onClick);
+    MT.container.addEventListener('input', function (e) {
+      if (e.target && (e.target.id === 'mtNameHere' || e.target.id === 'mtPlayer')) nameHereNote();
     });
   }
 
@@ -697,6 +803,7 @@
     }).catch(function (e) { rowStatus(id, 'Error: ' + e.message, false); });
   }
 
+  /** Shows a member's profile right below `target` (no pop-up). */
   function showProfile(name, target, statusId, withPrint) {
     target.innerHTML = '<p style="' + muted + '">Loading…</p>';
     post({ action: 'getMemberProfileSnapshot', memberName: name }).then(function (r) {
@@ -821,6 +928,7 @@
       MT.container = $(opts.container);
       MT.badge = opts.badge ? $(opts.badge) : null;
       MT.onLevelsCopied = opts.onLevelsCopied;
+      wireOnce();
       if (MT.badge) MT.badgeText = MT.badge.textContent;
     },
     load: function () {
