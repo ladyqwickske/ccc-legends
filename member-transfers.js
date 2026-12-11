@@ -462,28 +462,38 @@
 
   function injectStyles() {
     if (document.getElementById('mtStyles')) return;
+    // Light or dark site? Judged from the page's text colour (dark text = light theme).
+    var light = false;
+    try {
+      var m = getComputedStyle(MT.container || document.body).color.match(/\d+(\.\d+)?/g);
+      if (m) light = (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) / 255 < 0.5;
+    } catch (e) {}
     var s = document.createElement('style');
     s.id = 'mtStyles';
     s.textContent = ''
-      + '.mt-subtabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px;padding-bottom:10px;border-bottom:2px solid var(--border,#63585e);}'
-      + '.mt-sub{padding:8px 14px;border:1px solid var(--border,#63585e);background:#2a2529;color:var(--text,#e6ece8);border-radius:999px;font-weight:600;font-size:13px;cursor:pointer;}'
-      + '.mt-sub:hover{border-color:var(--primary,#557f6d);}'
-      + '.mt-sub.active{background:var(--primary,#557f6d);border-color:var(--primary,#557f6d);color:#fff;}'
+      + ':root{' + (light
+        ? '--mt-warn:#8a5300;--mt-warnline:#e6a418;--mt-ok:#2e7d32;--mt-err:#c62828;--mt-surface:rgba(0,0,0,.03);--mt-hover:rgba(0,0,0,.06);'
+        : '--mt-warn:#ffb300;--mt-warnline:#ffb300;--mt-ok:#81c784;--mt-err:#e57373;--mt-surface:rgba(255,255,255,.04);--mt-hover:rgba(255,255,255,.07);') + '}'
+      + '.mt-subtabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px;padding-bottom:10px;border-bottom:2px solid var(--border,#444);}'
+      + '.mt-sub{padding:8px 14px;border:1px solid var(--border,#444);background:transparent;color:inherit;border-radius:999px;font-weight:600;font-size:13px;cursor:pointer;}'
+      + '.mt-sub:hover{border-color:var(--primary,#ffb300);}'
+      + '.mt-sub.active{background:var(--primary,#ffb300);border-color:var(--primary,#ffb300);color:#fff;}'
       + '.mt-pill{display:inline-block;min-width:18px;padding:0 6px;margin-left:4px;border-radius:9px;background:#ffb300;color:#222;font-size:11px;font-weight:700;text-align:center;}'
+      + '.mt-sub.active .mt-pill{background:rgba(0,0,0,.28);color:#fff;}'
       + '.mt-view{display:none;}.mt-view.active{display:block;}'
       + '.mt-grp{display:flex;align-items:center;gap:8px;margin:18px 0 8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted,#b9b0be);text-align:left;}'
-      + '.mt-grp:first-child{margin-top:0;}.mt-grp:after{content:"";flex:1;height:1px;background:var(--border,#63585e);}'
-      + '.mt-grp.todo{color:#ffb300;}'
-      + '.mt-req{border:1px solid var(--border,#63585e);border-radius:10px;margin-bottom:8px;background:#2a2529;overflow:hidden;text-align:left;}'
-      + '.mt-req.todo{border-left:4px solid #ffb300;}'
+      + '.mt-grp:first-child{margin-top:0;}.mt-grp:after{content:"";flex:1;height:1px;background:var(--border,#444);}'
+      + '.mt-grp.todo{color:var(--mt-warn);}'
+      + '.mt-req{border:1px solid var(--border,#444);border-radius:10px;margin-bottom:8px;background:var(--mt-surface);overflow:hidden;text-align:left;}'
+      + '.mt-req.todo{border-left:4px solid var(--mt-warnline);}'
       + '.mt-head{display:grid;grid-template-columns:20px 1.2fr 1.4fr auto;gap:10px;align-items:center;padding:10px 12px;cursor:pointer;}'
-      + '.mt-head:hover{background:rgba(185,192,218,.08);}'
+      + '.mt-head:hover{background:var(--mt-hover);}'
       + '.mt-caret{transition:transform .15s;color:var(--text-muted,#b9b0be);font-size:11px;}.mt-req.open .mt-caret{transform:rotate(90deg);}'
-      + '.mt-body{display:none;padding:4px 14px 14px 42px;border-top:1px solid var(--border,#63585e);}.mt-req.open .mt-body{display:block;}'
-      + '.mt-tag{font-size:12px;color:#ffb300;margin-left:6px;}'
+      + '.mt-body{display:none;padding:4px 14px 14px 42px;border-top:1px solid var(--border,#444);}.mt-req.open .mt-body{display:block;}'
+      + '.mt-tag{font-size:12px;color:var(--mt-warn);margin-left:6px;}'
       + '.mt-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;}'
-      + '.mt-move{border:1px solid #ffb300;background:rgba(255,179,0,.08);border-radius:8px;padding:10px;margin:6px 0 12px;font-size:13px;text-align:left;}'
-      + '.mt-move label{display:flex;gap:8px;align-items:center;text-transform:none;font-size:13px;font-weight:600;color:var(--text,#e6ece8);margin:0;}'
+      + '.mt-move{border:1px solid var(--mt-warnline);background:rgba(255,179,0,.08);border-radius:8px;padding:10px;margin:6px 0 12px;font-size:13px;text-align:left;}'
+      + '.mt-move label{display:flex;gap:8px;align-items:center;text-transform:none;font-size:13px;font-weight:600;color:inherit;margin:0;}'
       + '.mt-move input{width:auto;margin:0;}'
       + '.mt-hist>summary{cursor:pointer;font-weight:600;color:var(--text-muted,#b9b0be);padding:6px 0;text-align:left;}'
       + '@media(max-width:700px){.mt-head{grid-template-columns:20px 1fr auto;}.mt-c3{display:none;}.mt-body{padding-left:14px;}}';
@@ -495,7 +505,7 @@
     var t = { waiting: '⏳ waiting', approved: '✅ approved', declined: '⛔ declined' }[s] || s;
     return '<span style="display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600;color:#fff;background:' + c + ';white-space:nowrap;">' + t + '</span>';
   }
-  var todoChip = function (t) { return '<span style="display:inline-block;padding:0 8px;border-radius:10px;font-size:12px;font-weight:600;border:1px solid #ffb300;color:#ffb300;white-space:nowrap;margin-right:4px;">' + t + '</span>'; };
+  var todoChip = function (t) { return '<span style="display:inline-block;padding:0 8px;border-radius:10px;font-size:12px;font-weight:600;border:1px solid var(--mt-warnline);color:var(--mt-warn);white-space:nowrap;margin-right:4px;">' + t + '</span>'; };
   var pill = function (n) { return n ? '<span class="mt-pill">' + n + '</span>' : ''; };
   var small = function (t, extra) { return '<div style="font-size:12px;' + (extra || muted) + 'margin-top:6px;">' + t + '</div>'; };
 
@@ -520,9 +530,9 @@
       var guess = d.members.map(function (m) { return { m: m, s: likeness(r.playerName, { name: m.name }) }; }).sort(function (a, b) { return b.s - a.s; })[0];
       body += '<div class="form-grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin:10px 0 0;">'
         + '<div><label>Which of our members?</label><select data-mt-member="' + esc(r.id) + '" data-mt-guess="' + esc(guess && guess.s >= 50 ? guess.m.name : '') + '"><option value="">— pick —</option>' + memberOptions(d.members) + '</select>'
-        + (guess && guess.s >= 50 ? '<div class="note" style="color:#81c784;">Likely match picked, change it if it is wrong</div>' : '') + '</div>'
+        + (guess && guess.s >= 50 ? '<div class="note" style="color:var(--mt-ok);">Likely match picked, change it if it is wrong</div>' : '') + '</div>'
         + '<div><label>Note (optional)</label><input type="text" data-mt-note="' + esc(r.id) + '" placeholder="Shown to them"></div></div>'
-        + (r.move ? '<div style="font-size:12px;color:#ffb300;text-align:left;">Approving removes this member here: end date ' + esc(r.transferDate) + ', reason "Transferred to ' + esc(r.otherClan) + '". A former member stays as is.</div>' : '')
+        + (r.move ? '<div style="font-size:12px;color:var(--mt-warn);text-align:left;">Approving removes this member here: end date ' + esc(r.transferDate) + ', reason "Transferred to ' + esc(r.otherClan) + '". A former member stays as is.</div>' : '')
         + '<div class="mt-actions"><button class="' + secondaryBtn + '" data-mt-preview="' + esc(r.id) + '">👁️ Preview</button>'
         + '<button class="btn" data-mt-approve="' + esc(r.id) + '">✅ Approve</button>'
         + '<button class="btn danger" data-mt-decline="' + esc(r.id) + '" style="background:#c62828;color:#fff;">⛔ Decline</button></div>'
@@ -567,8 +577,8 @@
       + (r.answerNote ? ' · “' + esc(r.answerNote) + '”' : '');
     var body = small(info);
     if (r.move) {
-      body += small('🔁 Transfer: joins as "' + esc(r.nameHere || r.playerName) + '" on ' + esc(r.transferDate), 'color:#ffb300;');
-      if (r.moveResult) body += small((r.moveDoneAt ? '✅ ' : '⚠️ ') + esc(r.moveResult) + (r.moveDoneAt ? '' : ' (tried again when this page is opened)'), r.moveDoneAt ? muted : 'color:#e57373;');
+      body += small('🔁 Transfer: joins as "' + esc(r.nameHere || r.playerName) + '" on ' + esc(r.transferDate), 'color:var(--mt-warn);');
+      if (r.moveResult) body += small((r.moveDoneAt ? '✅ ' : '⚠️ ') + esc(r.moveResult) + (r.moveDoneAt ? '' : ' (tried again when this page is opened)'), r.moveDoneAt ? muted : 'color:var(--mt-err);');
     }
     if (g === 'todo' && r.profile && !r.levelsCopiedAt && !r.move) {
       body += small('Next step: click <b>👁️ View profile</b>, pick our member under <b>For our member</b> and click <b>⬇️ Copy levels</b>. That adds their troop and hero levels and their captain history to our records.');
@@ -664,12 +674,12 @@
     var typed = ($('mtNameHere').value || $('mtPlayer').value || '').trim();
     var current = (MT.data.members || []).filter(function (m) { return m.status === 'current'; });
     var same = typed && current.find(function (m) { return key(m.name) === key(typed); });
-    if (same) { el.innerHTML = '<span style="color:#43a047;">✔ Already a member here: the move goes into "' + esc(same.name) + '" (their levels are added, and their login if ours has none).</span>'; return; }
+    if (same) { el.innerHTML = '<span style="color:var(--mt-ok);">✔ Already a member here: the move goes into "' + esc(same.name) + '" (their levels are added, and their login if ours has none).</span>'; return; }
     var like = typed ? current.map(function (m) { return { m: m, s: likeness(typed, m) }; }).filter(function (x) { return x.s >= 50; })
       .sort(function (a, b) { return b.s - a.s; }).slice(0, 3) : [];
-    el.innerHTML = like.length ? '<span style="color:#ffb300;">Already here under another name? </span>' + like.map(function (x) {
+    el.innerHTML = like.length ? '<span style="color:var(--mt-warn);">Already here under another name? </span>' + like.map(function (x) {
       return '<a href="#" data-mt-pickhere="' + esc(x.m.name) + '">' + esc(x.m.name) + '</a>';
-    }).join(', ') + '<span style="color:#ffb300;"> — pick it, or a new member "' + esc(typed) + '" is added.</span>' : '';
+    }).join(', ') + '<span style="color:var(--mt-warn);"> — pick it, or a new member "' + esc(typed) + '" is added.</span>' : '';
   }
 
   /** After every draw: a likely match is picked already (the superior can change it). */
@@ -929,6 +939,7 @@
       MT.badge = opts.badge ? $(opts.badge) : null;
       MT.onLevelsCopied = opts.onLevelsCopied;
       wireOnce();
+      injectStyles();
       if (MT.badge) MT.badgeText = MT.badge.textContent;
     },
     load: function () {
@@ -946,7 +957,7 @@
       if (!MT.badge || !MT.data) return;
       var n = MT.data.incoming.filter(function (r) { return r.status === 'waiting'; }).length;
       MT.badge.textContent = MT.badgeText + (n ? ' (' + n + ')' : '');
-      MT.badge.style.color = n ? '#ffb300' : '';
+      MT.badge.style.color = n ? 'var(--mt-warn, #ffb300)' : '';
     },
     /** For the badge only, without drawing the tab (e.g. right after the page loads). */
     check: function () {
